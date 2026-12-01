@@ -4,7 +4,7 @@ This is an ad-free version based on the original 3x-ui project, with built-in ad
 
 Original project: [MHSanaei/3x-ui](https://github.com/MHSanaei/3x-ui)
 
-Fork releases prefix the upstream version number with `10`. For example, upstream `v3.11.0` becomes `v103.11.0`.
+Fork releases prefix the upstream version number with `10`. For example, upstream `v3.12.0` becomes `v103.12.0`.
 
 ## One-Command Installation
 

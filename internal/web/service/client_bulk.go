@@ -36,12 +36,6 @@ func (s *ClientService) BulkAttach(inboundSvc *InboundService, emails []string, 
 		return result, false, nil
 	}
 
-	recordErr := func(format string, args ...any) {
-		msg := fmt.Sprintf(format, args...)
-		result.Errors = append(result.Errors, msg)
-		logger.Warningf("[BulkAttach] %s", msg)
-	}
-
 	records := make([]*model.ClientRecord, 0, len(emails))
 	seenEmail := make(map[string]struct{}, len(emails))
 	for _, email := range emails {
@@ -55,12 +49,22 @@ func (s *ClientService) BulkAttach(inboundSvc *InboundService, emails []string, 
 		seenEmail[key] = struct{}{}
 		rec, err := s.GetRecordByEmail(nil, email)
 		if err != nil {
-			recordErr("%s: %v", email, err)
+			logAttachError(result, "%s: %v", email, err)
 			continue
 		}
 		records = append(records, rec)
 	}
 
+	return s.bulkAttachRecords(inboundSvc, records, inboundIds, result)
+}
+
+func logAttachError(result *BulkAttachResult, format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+	result.Errors = append(result.Errors, msg)
+	logger.Warningf("[BulkAttach] %s", msg)
+}
+
+func (s *ClientService) bulkAttachRecords(inboundSvc *InboundService, records []*model.ClientRecord, inboundIds []int, result *BulkAttachResult) (*BulkAttachResult, bool, error) {
 	// Same rule as Attach (#4834): clients.flow is unreliable when a non-flow
 	// inbound synced last, so seed from EffectiveFlow before clientWithInboundFlow.
 	emailsForFlow := make([]string, 0, len(records))
@@ -89,7 +93,7 @@ func (s *ClientService) BulkAttach(inboundSvc *InboundService, emails []string, 
 		seenInbound[ibId] = struct{}{}
 		inbound, err := inboundSvc.GetInbound(ibId)
 		if err != nil {
-			recordErr("inbound %d: %v", ibId, err)
+			logAttachError(result, "inbound %d: %v", ibId, err)
 			continue
 		}
 		if inbound.Protocol == model.WireGuard || inbound.Protocol == model.AmneziaWG {
@@ -97,7 +101,7 @@ func (s *ClientService) BulkAttach(inboundSvc *InboundService, emails []string, 
 		}
 		existingClients, err := inboundSvc.GetClients(inbound)
 		if err != nil {
-			recordErr("inbound %d: %v", ibId, err)
+			logAttachError(result, "inbound %d: %v", ibId, err)
 			continue
 		}
 		have := make(map[string]struct{}, len(existingClients))
@@ -114,12 +118,13 @@ func (s *ClientService) BulkAttach(inboundSvc *InboundService, emails []string, 
 			client := *rec.ToClient()
 			// Forwards are set per inbound; see Attach.
 			client.ForwardedPorts = nil
+			prepareWireguardDeviceAddresses(&client, inbound)
 			if flow, ok := flowsByEmail[rec.Email]; ok && flow != "" {
 				client.Flow = flow
 			}
 			client.UpdatedAt = time.Now().UnixMilli()
 			if err := s.fillProtocolDefaults(&client, inbound); err != nil {
-				recordErr("%s -> inbound %d: %v", rec.Email, ibId, err)
+				logAttachError(result, "%s -> inbound %d: %v", rec.Email, ibId, err)
 				continue
 			}
 			clientsToAdd = append(clientsToAdd, clientWithInboundFlow(client, inbound))
@@ -131,7 +136,7 @@ func (s *ClientService) BulkAttach(inboundSvc *InboundService, emails []string, 
 
 		payload, err := json.Marshal(map[string][]model.Client{"clients": clientsToAdd})
 		if err != nil {
-			recordErr("inbound %d: %v", ibId, err)
+			logAttachError(result, "inbound %d: %v", ibId, err)
 			continue
 		}
 		attachIds = append(attachIds, ibId)
@@ -152,7 +157,7 @@ func (s *ClientService) BulkAttach(inboundSvc *InboundService, emails []string, 
 			err = attachPanics[i]
 		}
 		if err != nil {
-			recordErr("inbound %d: %v", attachIds[i], err)
+			logAttachError(result, "inbound %d: %v", attachIds[i], err)
 			continue
 		}
 		if out.needRestart {
@@ -288,17 +293,17 @@ type inboundApplyOutcome struct {
 	err         error
 }
 
-// BulkAdjustResult is returned by BulkAdjust to report how many clients were
-// successfully updated and which were skipped (typically because the field
-// being adjusted was unlimited for that client) or failed.
+// BulkAdjustResult reports changed clients and per-client skip reasons.
+// ExternalLinks contains row counts only for append requests.
 type BulkAdjustResult struct {
-	Adjusted int                `json:"adjusted"`
-	Skipped  []BulkAdjustReport `json:"skipped,omitempty"`
+	Adjusted      int                      `json:"adjusted" example:"2"`
+	Skipped       []BulkAdjustReport       `json:"skipped,omitempty" example:"[]"`
+	ExternalLinks *BulkExternalLinksResult `json:"externalLinks,omitempty"`
 }
 
 type BulkAdjustReport struct {
-	Email  string `json:"email"`
-	Reason string `json:"reason"`
+	Email  string `json:"email" example:"carol"`
+	Reason string `json:"reason" example:"client not found"`
 }
 
 type bulkAdjustEntry struct {
@@ -365,6 +370,7 @@ func (s *ClientService) BulkAdjust(inboundSvc *InboundService, emails []string, 
 	if len(cleanEmails) == 0 {
 		return result, false, nil
 	}
+	defer watchClientChanges(clientChangeSourcePanel, cleanEmails...).record()
 
 	db := database.GetDB()
 
@@ -1220,6 +1226,9 @@ func (s *ClientService) bulkDelInboundClients(
 				err1 := rt.RemoveUser(context.Background(), oldInbound, email)
 				if err1 == nil {
 					logger.Debug("Client deleted on", rt.Name(), ":", email)
+					if endDroppedClientSessions(oldInbound) {
+						res.needRestart = true
+					}
 				} else if strings.Contains(err1.Error(), fmt.Sprintf("User %s not found.", email)) {
 					logger.Debug("User is already deleted. Nothing to do more...")
 				} else {
@@ -1575,6 +1584,7 @@ func (s *ClientService) BulkSetEnable(inboundSvc *InboundService, emails []strin
 	if len(cleanEmails) == 0 {
 		return result, false, nil
 	}
+	defer watchClientChanges(clientChangeSourcePanel, cleanEmails...).record()
 
 	db := database.GetDB()
 
@@ -1844,7 +1854,7 @@ func (s *ClientService) bulkSetEnableInboundClients(inboundSvc *InboundService, 
 					if err1 != nil && !strings.Contains(err1.Error(), fmt.Sprintf("User %s not found.", ch.email)) {
 						logger.Debug("Error in removing client on", rt.Name(), ":", err1)
 						res.needRestart = true
-					} else if err1 == nil && droppedClientNeedsRestart() {
+					} else if err1 == nil && endDroppedClientSessions(oldInbound) {
 						// A removed credential does not end the session it was serving.
 						res.needRestart = true
 					}
