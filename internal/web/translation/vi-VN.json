@@ -943,6 +943,7 @@
       "prefix": "Tiền tố",
       "postfix": "Hậu tố",
       "delayedStart": "Bắt đầu sau lần dùng đầu",
+      "tsubasaExpiry": "Đặt ngày hết hạn cố định cho ứng dụng khách Tsubasa hoặc để trống.",
       "expireDays": "Thời hạn (ngày)",
       "renew": "Tự động gia hạn",
       "renewDesc": "Tự động gia hạn sau khi hết hạn. (đơn vị: ngày)",

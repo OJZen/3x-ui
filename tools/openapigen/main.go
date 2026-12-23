@@ -38,6 +38,7 @@ func run(root, outDir string) error {
 				"WireguardDevice",
 				"Client",
 				"ClientRecord",
+				"TsubasaStatus",
 				"NodeTelemetry",
 				"ClientInbound",
 				"InboundFallback",

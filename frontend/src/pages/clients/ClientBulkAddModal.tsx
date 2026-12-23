@@ -40,6 +40,7 @@ const MULTI_CLIENT_PROTOCOLS = new Set([
   'amneziawg',
   'tuic',
   'masque',
+  'tsubasa',
 ]);
 
 const EMPTY: ClientBulkAddFormValues = {
@@ -88,6 +89,9 @@ export default function ClientBulkAddModal({
 
   const methods = useForm<ClientBulkAddFormValues>({ defaultValues: EMPTY });
   const inboundIds = useWatch({ control: methods.control, name: 'inboundIds' });
+  const hasTsubasa = inbounds?.some(
+    (inbound) => inbound.protocol === 'tsubasa' && inboundIds?.includes(inbound.id),
+  );
   const emailMethod = useWatch({ control: methods.control, name: 'emailMethod' });
   const firstNum = useWatch({ control: methods.control, name: 'firstNum' });
   const flow = useWatch({ control: methods.control, name: 'flow' });
@@ -185,6 +189,10 @@ export default function ClientBulkAddModal({
     const validated = ClientBulkAddFormSchema.safeParse(current);
     if (!validated.success) {
       messageApi.error(t(validated.error.issues[0]?.message ?? 'somethingWentWrong'));
+      return;
+    }
+    if (current.expiryTime < 0 && hasTsubasa) {
+      messageApi.error(t('pages.clients.tsubasaExpiry'));
       return;
     }
     const emails = buildEmails(current);
@@ -414,10 +422,15 @@ export default function ClientBulkAddModal({
               <InputNumber min={0} step={1} />
             </FormField>
 
-            <Form.Item label={t('pages.clients.delayedStart')} htmlFor={`${uid}-delayed-start`}>
+            <Form.Item
+              label={t('pages.clients.delayedStart')}
+              htmlFor={`${uid}-delayed-start`}
+              tooltip={hasTsubasa ? t('pages.clients.tsubasaExpiry') : undefined}
+            >
               <Switch
                 id={`${uid}-delayed-start`}
                 checked={delayedStart}
+                disabled={hasTsubasa && !delayedStart}
                 onClick={() => {
                   setDelayedStart(!delayedStart);
                   methods.setValue('expiryTime', 0);

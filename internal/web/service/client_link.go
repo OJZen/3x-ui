@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/mhsanaei/3x-ui/v3/internal/tsubasa"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -186,6 +188,13 @@ func (s *ClientService) syncInboundDeltas(tx *gorm.DB, deltas []inboundClientDel
 	}
 	rootTx := tx == nil
 	if rootTx {
+		for _, delta := range deltas {
+			if slices.ContainsFunc(delta.changed, func(c model.Client) bool { return c.ExpiryTime < 0 }) {
+				return runSerializedTx(func(tx *gorm.DB) error {
+					return s.syncInboundDeltas(tx, deltas, prune, node)
+				})
+			}
+		}
 		tx = database.GetDB()
 	}
 
@@ -489,6 +498,43 @@ func (s *ClientService) syncInboundDeltas(tx *gorm.DB, deltas []inboundClientDel
 	relinked, detached, err := s.reconcileInboundLinksBatch(tx, specs, allWantedIDs, prune, node == nil)
 	if err != nil {
 		return err
+	}
+	// Client expiry is shared across inbounds. An edit through another protocol
+	// can change the expiry of a client already attached to Tsubasa.
+	var delayedIDs []int
+	for email, id := range idByEmail {
+		row := existing[email]
+		if row == nil {
+			row = pending[email]
+		}
+		if row.ExpiryTime < 0 {
+			delayedIDs = append(delayedIDs, id)
+		}
+	}
+	for _, ids := range chunkInts(delayedIDs, sqlInChunk) {
+		var link model.ClientInbound
+		result := tx.Model(&model.ClientInbound{}).Select("client_inbounds.inbound_id").
+			Joins("JOIN inbounds ON inbounds.id = client_inbounds.inbound_id").
+			Where("client_inbounds.client_id IN ? AND inbounds.protocol = ?", ids, model.Tsubasa).
+			Limit(1).Find(&link)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 0 {
+			return &inboundClientValidationError{link.InboundId, errTsubasaDelayedStart}
+		}
+	}
+	for _, d := range deltas {
+		if metaByInbound[d.inboundId].protocol != model.Tsubasa {
+			continue
+		}
+		var count int64
+		if err := tx.Model(&model.ClientInbound{}).Where("inbound_id = ?", d.inboundId).Count(&count).Error; err != nil {
+			return err
+		}
+		if count > tsubasa.MaxPeers {
+			return errors.New("Tsubasa supports at most 64 attached clients")
+		}
 	}
 	if err := settleRecordFlows(tx, relinked); err != nil {
 		return err
@@ -1086,6 +1132,7 @@ func (e *inboundClientValidationError) Error() string { return e.cause.Error() }
 func (e *inboundClientValidationError) Unwrap() error { return e.cause }
 
 var errTuicDuplicateUUID = errors.New("TUIC: duplicate client UUID within inbound")
+var errTsubasaDelayedStart = errors.New("Tsubasa does not support expiry starting on first use. Set an expiry date or leave it unset")
 
 // validateProtocolClients runs inside the write every path linking clients to an inbound
 // shares, so a client the protocol's core config would refuse never reaches it.
@@ -1096,6 +1143,12 @@ func (s *ClientService) validateProtocolClients(tx *gorm.DB, protocol model.Prot
 	case model.MASQUE:
 		if err := validateMasqueEmails(changed); err != nil {
 			return &inboundClientValidationError{inboundID, err}
+		}
+	case model.Tsubasa:
+		for _, client := range changed {
+			if client.ExpiryTime < 0 {
+				return &inboundClientValidationError{inboundID, errTsubasaDelayedStart}
+			}
 		}
 	}
 	return nil

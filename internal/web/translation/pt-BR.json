@@ -943,6 +943,7 @@
       "prefix": "Prefixo",
       "postfix": "Sufixo",
       "delayedStart": "Iniciar após o primeiro uso",
+      "tsubasaExpiry": "Defina uma data de expiração fixa para os clientes Tsubasa ou deixe esse campo vazio.",
       "expireDays": "Duração (dias)",
       "renew": "Renovação automática",
       "renewDesc": "Renovação automática após a expiração. (unidade: dia)",

@@ -68,6 +68,7 @@ const MULTI_CLIENT_PROTOCOLS = new Set([
   'mtproto',
   'amneziawg',
   'tuic',
+  'tsubasa',
   'masque',
 ]);
 
@@ -298,6 +299,9 @@ export default function ClientFormModal({
   const methods = useForm<Values>({ defaultValues: EMPTY });
   const inboundIds = useWatch({ control: methods.control, name: 'inboundIds' });
   const delayedStart = useWatch({ control: methods.control, name: 'delayedStart' });
+  const hasTsubasa = inbounds?.some(
+    (inbound) => inbound.protocol === 'tsubasa' && inboundIds?.includes(inbound.id),
+  );
   const delayedDays = useWatch({ control: methods.control, name: 'delayedDays' });
   const expiryDate = useWatch({ control: methods.control, name: 'expiryDate' });
   const enable = useWatch({ control: methods.control, name: 'enable' });
@@ -822,6 +826,10 @@ export default function ClientFormModal({
     const expiryTime = values.delayedStart
       ? -86400000 * (Number(values.delayedDays) || 0)
       : values.expiryDate || 0;
+    if (expiryTime < 0 && hasTsubasa) {
+      messageApi.error(t('pages.clients.tsubasaExpiry'));
+      return;
+    }
     const originalBytes = (isEdit ? client : cloneOf)?.totalGB ?? null;
     const totalBytes = resolveTotalBytes(originalBytes, values.totalGB);
     const clientPayload: Record<string, unknown> = {
@@ -1182,10 +1190,12 @@ export default function ClientFormModal({
                           <Form.Item
                             label={t('pages.clients.delayedStart')}
                             htmlFor={`${uid}-delayed-start`}
+                            tooltip={hasTsubasa ? t('pages.clients.tsubasaExpiry') : undefined}
                           >
                             <Switch
                               id={`${uid}-delayed-start`}
                               checked={delayedStart}
+                              disabled={hasTsubasa && !delayedStart}
                               onChange={(v) => {
                                 methods.setValue('delayedStart', v);
                                 if (v) methods.setValue('expiryDate', 0);

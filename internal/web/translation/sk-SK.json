@@ -943,6 +943,7 @@
       "prefix": "Predpona",
       "postfix": "Prípona",
       "delayedStart": "Začať pri prvom použití",
+      "tsubasaExpiry": "Pre klientov Tsubasa nastavte pevný dátum vypršania platnosti alebo ho nechajte prázdny.",
       "expireDays": "Platnosť (dni)",
       "renew": "Automatické obnovenie",
       "renewDesc": "Automatické obnovenie po skončení platnosti (jednotka: deň)",

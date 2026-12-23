@@ -943,6 +943,7 @@
       "prefix": "Awalan",
       "postfix": "Akhiran",
       "delayedStart": "Mulai setelah penggunaan pertama",
+      "tsubasaExpiry": "Tetapkan tanggal kedaluwarsa tetap untuk klien Tsubasa atau biarkan kosong.",
       "expireDays": "Durasi (hari)",
       "renew": "Perpanjangan otomatis",
       "renewDesc": "Perpanjangan otomatis setelah kedaluwarsa. (satuan: hari)",

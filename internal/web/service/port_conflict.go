@@ -11,6 +11,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/amneziawgnet"
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/mhsanaei/3x-ui/v3/internal/tsubasa"
 	"github.com/mhsanaei/3x-ui/v3/internal/tuic"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
 
@@ -27,7 +28,7 @@ const (
 func inboundTransports(protocol model.Protocol, streamSettings, settings string) transportBits {
 	// protocols that ignore streamSettings entirely.
 	switch protocol {
-	case model.Hysteria, model.WireGuard, model.AmneziaWG, model.TUIC:
+	case model.Hysteria, model.WireGuard, model.AmneziaWG, model.TUIC, model.Tsubasa:
 		return transportUDP
 	case model.MTProto:
 		return transportTCP
@@ -290,6 +291,22 @@ func (s *InboundService) checkPortConflict(inbound *model.Inbound, ignoreId int)
 }
 
 func checkPortConflictTx(db *gorm.DB, inbound *model.Inbound, ignoreId int) (*portConflictDetail, error) {
+	if inbound.Protocol == model.Tsubasa {
+		if _, err := tsubasa.ParseConfig(inbound); err != nil {
+			return nil, err
+		}
+		if inbound.Total != 0 || inbound.ExpiryTime != 0 || inbound.HasTrafficResetSchedule() {
+			return nil, common.NewError("Tsubasa does not support inbound quotas, expiry or usage resets")
+		}
+		var count int64
+		if err := db.Model(&model.Inbound{}).
+			Where("protocol = ? AND id != ?", model.Tsubasa, ignoreId).Count(&count).Error; err != nil {
+			return nil, err
+		}
+		if count != 0 {
+			return nil, common.NewError("only one local Tsubasa inbound is supported")
+		}
+	}
 	newBits := inboundTransports(inbound.Protocol, inbound.StreamSettings, inbound.Settings)
 
 	// The internal Xray API inbound (tag "api", loopback TCP) isn't a DB row,

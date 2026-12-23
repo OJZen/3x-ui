@@ -31,11 +31,11 @@ function mockHttp() {
   });
 }
 
-function renderModal(onOpenChange = vi.fn()) {
+function renderModal(onOpenChange = vi.fn(), protocol = 'vless') {
   renderWithProviders(
     <ClientBulkAddModal
       open
-      inbounds={[{ id: 1, protocol: 'vless', tag: 'calendar' }]}
+      inbounds={[{ id: 1, protocol, tag: 'calendar' }]}
       onOpenChange={onOpenChange}
     />,
   );
@@ -93,6 +93,21 @@ describe('ClientBulkAddModal subscription IDs', () => {
     await waitFor(() => expect(bulkCreate).toHaveBeenCalledTimes(1));
     expect(subIdsOf(bulkCreate.mock.calls[0])).toEqual(['test123']);
     expect(bulkCreate.mock.calls[0][0][0].subIdPrefix).toBeUndefined();
+  });
+
+  it('allows selecting Tsubasa for a batch and disables first-use expiry', async () => {
+    mockHttp();
+    renderModal(vi.fn(), 'tsubasa');
+    fillBatch('2', 'tsubasa');
+    const firstUse = screen.getByRole<HTMLButtonElement>('switch', {
+      name: 'Start After First Use',
+    });
+    expect(firstUse.disabled).toBe(true);
+    await submit();
+    await waitFor(() => expect(bulkCreate).toHaveBeenCalledTimes(1));
+    expect(bulkCreate.mock.calls[0][0]).toEqual(
+      Array.from({ length: 2 }, () => expect.objectContaining({ inboundIds: [1] })),
+    );
   });
 
   it('leaves the form open for retry when server allocation fails', async () => {

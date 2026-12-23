@@ -57,6 +57,7 @@ describe('composeInboundTag transport suffix parity', () => {
       base({ protocol: 'tuic', streamSettings: { network: 'tcp' } }),
       'in-443-udp',
     ],
+    ['tsubasa forced udp', base({ protocol: 'tsubasa' }), 'in-443-udp'],
     [
       'shadowsocks tcp,udp',
       base({ protocol: 'shadowsocks', settings: { network: 'tcp,udp' } }),

@@ -15,6 +15,7 @@ import type { NodeRecord } from '@/api/queries/useNodesQuery';
 import { coerceInboundJsonField } from '@/models/dbinbound';
 
 import { RowActionsCell } from './RowActions';
+import TsubasaStatusTag from './TsubasaStatusTag';
 import type { InboundSortState } from './sortState';
 import {
   SPEED_COLUMN_WIDTH,
@@ -367,7 +368,13 @@ export function useInboundColumns({
               {record.protocol}
             </Tag>,
           ];
-          if (record.isWireguard || record.isAmneziawg || record.isHysteria || record.isTuic) {
+          if (
+            record.isWireguard ||
+            record.isAmneziawg ||
+            record.isHysteria ||
+            record.isTuic ||
+            record.protocol === 'tsubasa'
+          ) {
             tags.push(
               <Tag key="n" color="green">
                 UDP
@@ -424,6 +431,9 @@ export function useInboundColumns({
                   Reality
                 </Tag>,
               );
+          }
+          if (record.tsubasaStatus) {
+            tags.push(<TsubasaStatusTag key="core" status={record.tsubasaStatus} />);
           }
           return <div className="protocol-tags">{tags}</div>;
         },

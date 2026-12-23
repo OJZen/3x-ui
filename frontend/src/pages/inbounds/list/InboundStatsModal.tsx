@@ -16,6 +16,7 @@ import {
   mixedNetworkLabel,
 } from './helpers';
 import { InboundSpeedTag, isActiveSpeed } from './InboundSpeedTag';
+import TsubasaStatusTag from './TsubasaStatusTag';
 import type { ClientCountEntry, DBInboundRecord, InboundSpeedEntry } from './types';
 
 interface InboundStatsModalProps {
@@ -70,7 +71,10 @@ export default function InboundStatsModal({
           <div className="stat-row">
             <span className="stat-label">{t('pages.inbounds.protocol')}</span>
             <Tag color="purple">{record.protocol}</Tag>
-            {(record.isWireguard || record.isHysteria) && <Tag color="green">UDP</Tag>}
+            {(record.isWireguard || record.isHysteria || record.protocol === 'tsubasa') && (
+              <Tag color="green">UDP</Tag>
+            )}
+            {record.tsubasaStatus && <TsubasaStatusTag status={record.tsubasaStatus} />}
             {record.isSS &&
               (() => {
                 const stream = readStreamHints(record.streamSettings);

@@ -30,6 +30,12 @@ export * from './vless';
 export * from './vmess';
 export * from './wireguard';
 
+export const TsubasaInboundSettingsSchema = z.object({
+  tunAddress: z.string().default('10.153.0.1/24'),
+  clients: z.array(z.looseObject({ email: z.string() })).default([]),
+});
+export type TsubasaInboundSettings = z.infer<typeof TsubasaInboundSettingsSchema>;
+
 // Tagged-wrapper discriminated union. The discriminator (`protocol`) lives on
 // the wrapper, not inside `settings`, mirroring the wire format Xray emits:
 //   { protocol: 'vless', settings: { clients: [...], ... }, ... }
@@ -50,5 +56,6 @@ export const InboundSettingsSchema = z.discriminatedUnion('protocol', [
   z.object({ protocol: z.literal('amneziawg'), settings: AmneziawgInboundSettingsSchema }),
   z.object({ protocol: z.literal('tuic'), settings: TuicInboundSettingsSchema }),
   z.object({ protocol: z.literal('masque'), settings: MasqueInboundSettingsSchema }),
+  z.object({ protocol: z.literal('tsubasa'), settings: TsubasaInboundSettingsSchema }),
 ]);
 export type InboundSettings = z.infer<typeof InboundSettingsSchema>;

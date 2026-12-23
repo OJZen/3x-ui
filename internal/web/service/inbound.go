@@ -24,6 +24,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
 	"github.com/mhsanaei/3x-ui/v3/internal/mtproto"
+	"github.com/mhsanaei/3x-ui/v3/internal/tsubasa"
 	"github.com/mhsanaei/3x-ui/v3/internal/tuic"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/maskcompat"
@@ -341,6 +342,9 @@ func (s *InboundService) GetInboundsSlim(userId int) ([]*model.Inbound, error) {
 	// Slim feeds the panel UI only (masters poll the full list), so the badge
 	// math may see the cross-panel totals a master pushed.
 	s.overlayInboundsClientStats(db, inbounds)
+	for _, inbound := range inbounds {
+		inbound.TsubasaStatus = tsubasa.Status(inbound)
+	}
 	return inbounds, nil
 }
 
@@ -1565,6 +1569,9 @@ func (s *InboundService) AddInbound(inbound *model.Inbound) (*model.Inbound, boo
 
 func (s *InboundService) AddInboundContext(ctx context.Context, inbound *model.Inbound) (*model.Inbound, bool, error) {
 	defer InvalidateSubData()
+	if s.FromNodeSync && inbound.Protocol == model.Tsubasa {
+		return inbound, false, common.NewError("remote Tsubasa inbounds are not supported")
+	}
 	inbound.Id = 0
 	if err := normalizeVlessFallbacks(inbound); err != nil {
 		return nil, false, err
@@ -1647,6 +1654,9 @@ func (s *InboundService) AddInboundContext(ctx context.Context, inbound *model.I
 	clients, err := s.GetClients(inbound)
 	if err != nil {
 		return inbound, false, err
+	}
+	if inbound.Protocol == model.Tsubasa && len(clients) > tsubasa.MaxPeers {
+		return inbound, false, common.NewError("Tsubasa supports at most 64 attached clients")
 	}
 	if err := validateClientsRenewal(clients); err != nil {
 		return inbound, false, err
@@ -1830,7 +1840,7 @@ func (s *InboundService) AddInboundContext(ctx context.Context, inbound *model.I
 				return err
 			}
 		}
-		if inbound.Enable {
+		if inbound.Enable && inbound.Protocol != model.Tsubasa {
 			if inbound.NodeID != nil {
 				markDirty = true
 			} else {
@@ -2020,6 +2030,9 @@ func (s *InboundService) deleteInboundRow(tx *gorm.DB, id int) error {
 	if err := s.clientService.DetachInbound(tx, id); err != nil {
 		return err
 	}
+	if err := tx.Where("inbound_id = ?", id).Delete(&model.TsubasaPeer{}).Error; err != nil {
+		return err
+	}
 	if err := tx.Delete(model.Inbound{}, id).Error; err != nil {
 		return err
 	}
@@ -2098,6 +2111,7 @@ func (s *InboundService) GetInbound(id int) (*model.Inbound, error) {
 	if err != nil {
 		return nil, err
 	}
+	inbound.TsubasaStatus = tsubasa.Status(inbound)
 	return inbound, nil
 }
 
@@ -2260,6 +2274,9 @@ func (s *InboundService) SetInboundEnable(id int, enable bool) (bool, error) {
 		xrayState.noteConfigChange()
 	}
 	inbound.Enable = enable
+	if inbound.Protocol == model.Tsubasa {
+		return false, nil
+	}
 
 	needRestart := false
 	rt, push, _, perr := s.nodePushPlan(inbound)
@@ -2345,6 +2362,9 @@ func (s *InboundService) UpdateInbound(inbound *model.Inbound) (*model.Inbound, 
 
 func (s *InboundService) UpdateInboundContext(ctx context.Context, inbound *model.Inbound) (*model.Inbound, bool, error) {
 	defer InvalidateSubData()
+	if s.FromNodeSync && inbound.Protocol == model.Tsubasa {
+		return inbound, false, common.NewError("remote Tsubasa inbounds are not supported")
+	}
 	var pushSum [32]byte
 	if s.FromNodeSync {
 		raw, _ := json.Marshal([2]any{strings.TrimSpace(s.MasterGuid), inbound})
@@ -2390,6 +2410,9 @@ func (s *InboundService) UpdateInboundContext(ctx context.Context, inbound *mode
 	// Restore the stored NodeID before any host-scoped check so a node inbound
 	// stays scoped to its own node (the payload's nodeId is unreliable, often absent).
 	inbound.NodeID = oldInbound.NodeID
+	if inbound.Protocol != oldInbound.Protocol && (inbound.Protocol == model.Tsubasa || oldInbound.Protocol == model.Tsubasa) {
+		return inbound, false, common.NewError("create a new inbound to change to or from Tsubasa")
+	}
 	// Operator edits keep the persisted enable flag. Node pushes carry the desired flag.
 	if !s.FromNodeSync {
 		inbound.Enable = oldInbound.Enable
@@ -3097,7 +3120,7 @@ func inboundSettingsWithoutClientsEqual(a, b string) bool {
 // servedOutsideXray: these protocols run under their own manager, whose update
 // reconfigures in place where a Del+Add would drop every live session.
 func servedOutsideXray(protocol model.Protocol) bool {
-	return protocol == model.MTProto || protocol == model.TUIC || protocol == model.AmneziaWG
+	return protocol == model.MTProto || protocol == model.TUIC || protocol == model.AmneziaWG || protocol == model.Tsubasa
 }
 
 // applyInboundUserOps handles client-only changes in place, or returns false

@@ -1,7 +1,11 @@
 // Package inboundsummary contains the UI-only inbound summary contract.
 package inboundsummary
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+)
 
 // InboundSummaryCounts mirrors the current Inbounds rollup. Expiring is a subset of Active.
 type InboundSummaryCounts struct {
@@ -44,6 +48,7 @@ type InboundSummaryRow struct {
 	OnlineAttribution string                  `json:"onlineAttribution"`
 	ObservedAt        int64                   `json:"observedAt,omitempty"`
 	NextRefreshAt     int64                   `json:"nextRefreshAt,omitempty"`
+	TsubasaStatus     *model.TsubasaStatus    `json:"tsubasaStatus,omitempty"`
 }
 
 type InboundSummaryFallback struct {

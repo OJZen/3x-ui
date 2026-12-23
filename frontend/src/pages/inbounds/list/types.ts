@@ -1,6 +1,6 @@
 import type { NodeRecord } from '@/api/queries/useNodesQuery';
 import type { HostRecord } from '@/schemas/api/host';
-import type { InboundSummaryCounts } from '@/generated/types';
+import type { InboundSummaryCounts, TsubasaStatus } from '@/generated/types';
 
 export interface StreamHints {
   network: string;
@@ -29,6 +29,7 @@ export interface DBInboundRecord extends ProtocolFlags {
   subSortIndex: number;
   port: number;
   protocol: string;
+  tsubasaStatus?: TsubasaStatus | null;
   up: number;
   down: number;
   total: number;

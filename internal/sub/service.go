@@ -22,6 +22,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
+	"github.com/mhsanaei/3x-ui/v3/internal/tsubasa"
 	"github.com/mhsanaei/3x-ui/v3/internal/tuic"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/maskcompat"
@@ -495,7 +496,7 @@ func handImportLinkFilter() *subLinkFilter {
 // importedByHand names the protocols whose configs people usually import by hand:
 // Telegram takes the MTProto link, WireGuard apps and routers take the .conf.
 func importedByHand(protocol model.Protocol) bool {
-	return protocol == model.MTProto || protocol == model.WireGuard || protocol == model.AmneziaWG
+	return protocol == model.MTProto || protocol == model.WireGuard || protocol == model.AmneziaWG || protocol == model.Tsubasa
 }
 
 // omitOwner records, once, the owner of a config the page leaves out.
@@ -931,7 +932,7 @@ func (s *SubService) loadInboundsBySubId(subId string) ([]*model.Inbound, error)
 		JOIN client_inbounds ON client_inbounds.inbound_id = inbounds.id
 		JOIN clients ON clients.id = client_inbounds.client_id
 		WHERE
-			inbounds.protocol in ('vmess','vless','trojan','shadowsocks','hysteria','wireguard','amneziawg','mtproto','tuic','masque')
+			inbounds.protocol in ('vmess','vless','trojan','shadowsocks','hysteria','wireguard','amneziawg','mtproto','tuic','masque','tsubasa')
 			AND clients.sub_id = ? AND inbounds.enable = ?
 	)`, subId, true).Order("sub_sort_index ASC").Order("id ASC")
 	if cached {
@@ -1112,8 +1113,33 @@ func (s *SubService) GetLink(inbound *model.Inbound, email string) string {
 		return s.genTuicLink(inbound, email)
 	case "masque":
 		return s.genMasqueLink(inbound, email)
+	case "tsubasa":
+		return s.genTsubasaLink(inbound, email)
 	}
 	return ""
+}
+
+func (s *SubService) genTsubasaLink(inbound *model.Inbound, email string) string {
+	if !inbound.Enable {
+		return ""
+	}
+	config, err := tsubasa.ParseConfig(inbound)
+	if err != nil {
+		return ""
+	}
+	peer, ok := tsubasa.PeerForLink(database.GetDB(), inbound.Id, email)
+	if !ok {
+		return ""
+	}
+	var links []string
+	for _, endpoint := range s.advertisedEndpoints(inbound) {
+		if endpoint.Address == "" || endpoint.Port < 1 || endpoint.Port > 65535 {
+			continue
+		}
+		links = append(links, config.Link(peer, strings.Trim(endpoint.Address, "[]"), endpoint.Port,
+			s.endpointRemark(inbound, email, endpoint.ep, "")))
+	}
+	return strings.Join(links, "\n")
 }
 
 func (s *SubService) genTuicLink(inbound *model.Inbound, email string) string {

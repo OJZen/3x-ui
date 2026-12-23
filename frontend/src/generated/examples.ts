@@ -1275,6 +1275,7 @@ export const EXAMPLES: Record<string, unknown> = {
     "total": 0,
     "trafficReset": "never",
     "trafficResetDay": 1,
+    "tsubasaStatus": null,
     "up": 0
   },
   "InboundBadgeClient": {
@@ -1409,6 +1410,7 @@ export const EXAMPLES: Record<string, unknown> = {
     "total": 0,
     "trafficReset": "",
     "trafficResetDay": 0,
+    "tsubasaStatus": null,
     "udpSupported": false,
     "up": 0
   },
@@ -2131,6 +2133,12 @@ export const EXAMPLES: Record<string, unknown> = {
     "IsOutbound": false,
     "Tag": "inbound-443",
     "Up": 1048576
+  },
+  "TsubasaStatus": {
+    "down": 2048,
+    "sessions": 2,
+    "state": "running",
+    "up": 1024
   },
   "TuicClientSettings": {
     "email": "",

@@ -1,6 +1,7 @@
 import dayjs, { type Dayjs } from 'dayjs';
 import { ObjectUtil, NumberFormatter, SizeFormatter } from '@/utils';
 import { Protocols } from '@/schemas/primitives';
+import type { TsubasaStatus } from '@/generated/types';
 
 export type RawJsonField = string | Record<string, unknown> | unknown[];
 
@@ -49,6 +50,7 @@ export type DBInboundInit = Partial<{
   disableFlow: boolean;
   originNodeGuid: string;
   fallbackParent: FallbackParentRef | null;
+  tsubasaStatus: TsubasaStatus | null;
 }>;
 
 export function coerceInboundJsonField(value: unknown): Record<string, unknown> {
@@ -100,6 +102,7 @@ export class DBInbound {
   disableFlow: boolean;
   originNodeGuid: string;
   fallbackParent: FallbackParentRef | null;
+  tsubasaStatus: TsubasaStatus | null;
 
   private _clientStatsMap: Map<string, ClientStats> | null = null;
 
@@ -133,6 +136,7 @@ export class DBInbound {
     this.disableFlow = false;
     this.originNodeGuid = '';
     this.fallbackParent = null;
+    this.tsubasaStatus = null;
     if (data == null) {
       return;
     }

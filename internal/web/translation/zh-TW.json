@@ -943,6 +943,7 @@
       "prefix": "前綴",
       "postfix": "後綴",
       "delayedStart": "首次使用後開始",
+      "tsubasaExpiry": "請為 Tsubasa 用戶端設定固定到期日期，或留空。",
       "expireDays": "時長 (天)",
       "renew": "自動續期",
       "renewDesc": "到期後自動續期。(單位: 天)",

@@ -1055,6 +1055,7 @@ export interface Inbound {
   total: number;
   trafficReset: string;
   trafficResetDay: number;
+  tsubasaStatus?: TsubasaStatus | null;
   up: number;
 }
 
@@ -1189,6 +1190,7 @@ export interface InboundSummaryRow {
   total: number;
   trafficReset: string;
   trafficResetDay: number;
+  tsubasaStatus?: TsubasaStatus | null;
   udpSupported: boolean;
   up: number;
 }
@@ -1781,6 +1783,13 @@ export interface Traffic {
   IsOutbound: boolean;
   Tag: string;
   Up: number;
+}
+
+export interface TsubasaStatus {
+  down: number;
+  sessions: number;
+  state: string;
+  up: number;
 }
 
 export interface TuicClientSettings {

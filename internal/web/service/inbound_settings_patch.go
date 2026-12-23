@@ -1251,6 +1251,9 @@ func patchClientSlice(rawSlice string, nowMs int64, mutate func(entry map[string
 
 func validateClientProtocolCredentials(protocol model.Protocol, client model.Client) error {
 	switch protocol {
+	case model.Tsubasa:
+		// The core credential belongs to the attachment, not the shared client.
+		return nil
 	case model.Trojan, model.MASQUE:
 		if client.Password == "" {
 			return common.NewError("empty client ID")

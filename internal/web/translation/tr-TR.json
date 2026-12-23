@@ -943,6 +943,7 @@
       "prefix": "Önek",
       "postfix": "Sonek",
       "delayedStart": "İlk Kullanımdan Sonra Başla",
+      "tsubasaExpiry": "Tsubasa istemcileri için sabit bir son kullanma tarihi belirleyin veya alanı boş bırakın.",
       "expireDays": "Süre (gün)",
       "renew": "Otomatik Yenileme",
       "renewDesc": "Süre dolduktan sonra otomatik yeniler. (birim: gün)",

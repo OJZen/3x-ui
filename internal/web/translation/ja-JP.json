@@ -943,6 +943,7 @@
       "prefix": "プレフィックス",
       "postfix": "サフィックス",
       "delayedStart": "初回使用から開始",
+      "tsubasaExpiry": "Tsubasa クライアントには有効期限の日付を指定するか、未設定のままにしてください。",
       "expireDays": "期間 (日)",
       "renew": "自動更新",
       "renewDesc": "有効期限切れ後に自動更新します。(単位: 日)",

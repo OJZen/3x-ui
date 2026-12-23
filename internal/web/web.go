@@ -22,9 +22,11 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/amneziawgkern"
 	"github.com/mhsanaei/3x-ui/v3/internal/amneziawgnet"
 	"github.com/mhsanaei/3x-ui/v3/internal/config"
+	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/eventbus"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
 	"github.com/mhsanaei/3x-ui/v3/internal/mtproto"
+	"github.com/mhsanaei/3x-ui/v3/internal/tsubasa"
 	"github.com/mhsanaei/3x-ui/v3/internal/tuic"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/cronspec"
@@ -379,6 +381,18 @@ func (s *Server) startTask(restartXray bool, loc *time.Location) {
 	mtJob := job.NewMtprotoJob()
 	_, _ = s.cron.AddJob(cadenceMtproto, mtJob)
 	go gateDatabaseJob(mtJob).Run()
+
+	tsubasaJob := cron.FuncJob(func() {
+		changed, err := tsubasa.Reconcile(s.ctx, database.GetDB())
+		if changed {
+			service.InvalidateSubData()
+		}
+		if err != nil && s.ctx.Err() == nil {
+			logger.Debug("Tsubasa reconcile:", err)
+		}
+	})
+	_, _ = s.cron.AddJob("@every 3s", tsubasaJob)
+	go gateDatabaseJob(tsubasaJob).Run()
 
 	// Reconcile embedded AmneziaWG interfaces; traffic rides Xray's own stats
 	awgJob := job.NewAmneziaWGJob()
@@ -890,10 +904,13 @@ func (s *Server) stop(ctx context.Context, stopXray bool, stopTgBot bool) error 
 		})
 	}
 	if stopXray {
+		if err := tsubasa.Stop(ctx); err != nil {
+			err2 = common.Combine(err2, err)
+		}
 		tuic.GetManager().StopAll()
 		if err := job.NewTuicJob().FlushStoppedTraffic(); err != nil {
 			logger.Warning("persist final TUIC traffic on shutdown failed:", err)
-			err2 = err
+			err2 = common.Combine(err2, err)
 		}
 		mtproto.GetManager().StopAll()
 		amneziawgnet.GetManager().StopAll()

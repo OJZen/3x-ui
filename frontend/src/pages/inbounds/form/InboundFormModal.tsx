@@ -564,6 +564,12 @@ export default function InboundFormModal({
       if (next !== Protocols.VLESS) {
         setV('disableFlow', false);
       }
+      if (next === Protocols.TSUBASA) {
+        setV('total', 0);
+        setV('expiryTime', 0);
+        setV('trafficReset', 'never');
+        setV('preserveClientTraffic', false);
+      }
       if (next === Protocols.HYSTERIA) {
         setV('streamSettings', {
           network: 'hysteria',
@@ -819,76 +825,84 @@ export default function InboundFormModal({
         <InputNumber min={isUdsListen ? 0 : 1} max={65535} />
       </FormField>
 
-      <Form.Item
-        htmlFor={`${uid}-totalFlow`}
-        label={t('pages.inbounds.totalFlow')}
-        tooltip={t('pages.inbounds.meansNoLimit')}
-      >
-        <InputNumber
-          id={`${uid}-totalFlow`}
-          aria-describedby={`${uid}-totalFlow-hint`}
-          value={wTotal ? Math.round((wTotal / SizeFormatter.ONE_GB) * 100) / 100 : 0}
-          min={0}
-          step={1}
-          onChange={(v) => {
-            const bytes = NumberFormatter.toFixed((Number(v) || 0) * SizeFormatter.ONE_GB, 0);
-            setV('total', bytes);
-          }}
-        />
-        <span id={`${uid}-totalFlow-hint`} hidden>
-          {t('pages.inbounds.meansNoLimit')}
-        </span>
-      </Form.Item>
-
-      <FormField name="trafficReset" label={t('pages.inbounds.periodicTrafficResetTitle')}>
-        <NativeSelect
-          options={TRAFFIC_RESETS.map((r) => ({
-            value: r,
-            label: t(`pages.inbounds.periodicTrafficReset.${r}`),
-          }))}
-        />
-      </FormField>
-
-      {trafficReset === 'monthly' && (
-        <FormField
-          name="trafficResetDay"
-          label={t('pages.inbounds.periodicTrafficResetDay')}
-          rules={{ validate: rhfZodValidate(InboundDbFieldsSchema.shape.trafficResetDay) }}
-        >
-          <InputNumber min={1} max={31} />
+      {protocol === Protocols.TSUBASA ? (
+        <FormField name="settings.tunAddress" label="TUN IPv4">
+          <Input placeholder="10.153.0.1/24" />
         </FormField>
-      )}
-
-      {trafficReset !== 'never' && (
-        <FormField
-          name="preserveClientTraffic"
-          valueProp="checked"
-          label={t('pages.inbounds.preserveClientTraffic')}
-          tooltip={
-            <span style={{ whiteSpace: 'pre-line' }}>
-              {t('pages.inbounds.preserveClientTrafficHelp')}
+      ) : (
+        <>
+          <Form.Item
+            htmlFor={`${uid}-totalFlow`}
+            label={t('pages.inbounds.totalFlow')}
+            tooltip={t('pages.inbounds.meansNoLimit')}
+          >
+            <InputNumber
+              id={`${uid}-totalFlow`}
+              aria-describedby={`${uid}-totalFlow-hint`}
+              value={wTotal ? Math.round((wTotal / SizeFormatter.ONE_GB) * 100) / 100 : 0}
+              min={0}
+              step={1}
+              onChange={(v) => {
+                const bytes = NumberFormatter.toFixed((Number(v) || 0) * SizeFormatter.ONE_GB, 0);
+                setV('total', bytes);
+              }}
+            />
+            <span id={`${uid}-totalFlow-hint`} hidden>
+              {t('pages.inbounds.meansNoLimit')}
             </span>
-          }
-        >
-          <Switch />
-        </FormField>
-      )}
+          </Form.Item>
 
-      <Form.Item
-        htmlFor={`${uid}-expiryTime`}
-        label={t('pages.inbounds.expireDate')}
-        tooltip={t('pages.inbounds.leaveBlankToNeverExpire')}
-      >
-        <DateTimePicker
-          id={`${uid}-expiryTime`}
-          aria-describedby={`${uid}-expiryTime-hint`}
-          value={wExpiry > 0 ? dayjs(wExpiry) : null}
-          onChange={(d) => setV('expiryTime', d ? d.valueOf() : 0)}
-        />
-        <span id={`${uid}-expiryTime-hint`} hidden>
-          {t('pages.inbounds.leaveBlankToNeverExpire')}
-        </span>
-      </Form.Item>
+          <FormField name="trafficReset" label={t('pages.inbounds.periodicTrafficResetTitle')}>
+            <NativeSelect
+              options={TRAFFIC_RESETS.map((r) => ({
+                value: r,
+                label: t(`pages.inbounds.periodicTrafficReset.${r}`),
+              }))}
+            />
+          </FormField>
+
+          {trafficReset === 'monthly' && (
+            <FormField
+              name="trafficResetDay"
+              label={t('pages.inbounds.periodicTrafficResetDay')}
+              rules={{ validate: rhfZodValidate(InboundDbFieldsSchema.shape.trafficResetDay) }}
+            >
+              <InputNumber min={1} max={31} />
+            </FormField>
+          )}
+
+          {trafficReset !== 'never' && (
+            <FormField
+              name="preserveClientTraffic"
+              valueProp="checked"
+              label={t('pages.inbounds.preserveClientTraffic')}
+              tooltip={
+                <span style={{ whiteSpace: 'pre-line' }}>
+                  {t('pages.inbounds.preserveClientTrafficHelp')}
+                </span>
+              }
+            >
+              <Switch />
+            </FormField>
+          )}
+
+          <Form.Item
+            htmlFor={`${uid}-expiryTime`}
+            label={t('pages.inbounds.expireDate')}
+            tooltip={t('pages.inbounds.leaveBlankToNeverExpire')}
+          >
+            <DateTimePicker
+              id={`${uid}-expiryTime`}
+              aria-describedby={`${uid}-expiryTime-hint`}
+              value={wExpiry > 0 ? dayjs(wExpiry) : null}
+              onChange={(d) => setV('expiryTime', d ? d.valueOf() : 0)}
+            />
+            <span id={`${uid}-expiryTime-hint`} hidden>
+              {t('pages.inbounds.leaveBlankToNeverExpire')}
+            </span>
+          </Form.Item>
+        </>
+      )}
     </>
   );
 

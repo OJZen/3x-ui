@@ -221,6 +221,9 @@ func (l *Local) ClientCredentialEpoch() [5]uint64 {
 }
 
 func (l *Local) AddInbound(_ context.Context, ib *model.Inbound) error {
+	if ib.Protocol == model.Tsubasa {
+		return nil // Tsubasa reconciles from committed panel state.
+	}
 	if ib.Protocol == model.MTProto {
 		inst, ok := mtproto.InstanceFromInbound(ib)
 		if !ok {
@@ -264,6 +267,9 @@ func (l *Local) AddInbound(_ context.Context, ib *model.Inbound) error {
 
 // PrepareAddInbound snapshots the gRPC request before a caller removes a handler.
 func (l *Local) PrepareAddInbound(ib *model.Inbound) (func() error, error) {
+	if ib.Protocol == model.Tsubasa {
+		return func() error { return nil }, nil
+	}
 	config := ib.GenXrayInboundConfig()
 	body, err := json.MarshalIndent(config, "", "  ")
 	if err != nil {
@@ -316,6 +322,9 @@ func (l *Local) PrepareAddInbound(ib *model.Inbound) (func() error, error) {
 }
 
 func (l *Local) DelInbound(_ context.Context, ib *model.Inbound) error {
+	if ib.Protocol == model.Tsubasa {
+		return nil
+	}
 	if ib.Protocol == model.MTProto {
 		mtproto.GetManager().Remove(ib.Id)
 		return nil
@@ -367,6 +376,9 @@ func (l *Local) DelInbound(_ context.Context, ib *model.Inbound) error {
 }
 
 func (l *Local) UpdateInbound(ctx context.Context, oldIb, newIb *model.Inbound) error {
+	if oldIb.Protocol == model.Tsubasa && newIb.Protocol == model.Tsubasa {
+		return nil
+	}
 	if oldIb.Protocol == model.MTProto || newIb.Protocol == model.MTProto {
 		return l.updateMtprotoInbound(ctx, oldIb, newIb)
 	}
@@ -559,7 +571,7 @@ func (l *Local) addPreparedUser(_ context.Context, ib *model.Inbound, userMap ma
 		}
 		return nil
 	}
-	if ib.Protocol == model.MTProto || ib.Protocol == model.AmneziaWG {
+	if ib.Protocol == model.MTProto || ib.Protocol == model.AmneziaWG || ib.Protocol == model.Tsubasa {
 		return nil
 	}
 	return l.withUserAPI(func(api *xray.XrayAPI, target userMutationTarget) error {
@@ -617,7 +629,7 @@ func (l *Local) AddUsers(ctx context.Context, ib *model.Inbound, ops []UserAddOp
 		}
 		return errs
 	}
-	if ib.Protocol == model.MTProto || ib.Protocol == model.AmneziaWG {
+	if ib.Protocol == model.MTProto || ib.Protocol == model.AmneziaWG || ib.Protocol == model.Tsubasa {
 		return errs
 	}
 	if ib.Protocol == model.WireGuard {
@@ -661,7 +673,7 @@ func (l *Local) removeUser(_ context.Context, ib *model.Inbound, email string, e
 		}
 		return false, nil
 	}
-	if ib.Protocol == model.MTProto || ib.Protocol == model.AmneziaWG {
+	if ib.Protocol == model.MTProto || ib.Protocol == model.AmneziaWG || ib.Protocol == model.Tsubasa {
 		return false, nil
 	}
 	confirmed := false
@@ -714,7 +726,7 @@ func (l *Local) RemoveUsers(ctx context.Context, ib *model.Inbound, emails []str
 		}
 		return errs
 	}
-	if ib.Protocol == model.MTProto || ib.Protocol == model.AmneziaWG {
+	if ib.Protocol == model.MTProto || ib.Protocol == model.AmneziaWG || ib.Protocol == model.Tsubasa {
 		return errs
 	}
 	if ib.Protocol == model.WireGuard {

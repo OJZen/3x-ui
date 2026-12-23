@@ -13,6 +13,7 @@ import (
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/mhsanaei/3x-ui/v3/internal/tsubasa"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/inboundsummary"
 	"github.com/mhsanaei/3x-ui/v3/internal/xray"
 )
@@ -140,7 +141,7 @@ func inboundSummaryPresence(guid string) (map[string][]string, map[string][]stri
 func inboundSummaryTracksClients(protocol model.Protocol) bool {
 	switch protocol {
 	case model.VMESS, model.VLESS, model.Trojan, model.Shadowsocks, model.Hysteria, model.WireGuard,
-		model.MTProto, model.AmneziaWG, model.TUIC, model.MASQUE:
+		model.MTProto, model.AmneziaWG, model.TUIC, model.MASQUE, model.Tsubasa:
 		return true
 	default:
 		return false
@@ -234,6 +235,9 @@ func inboundSummaryMetadata(ib *model.Inbound) inboundsummary.Row {
 	_ = json.Unmarshal([]byte(ib.StreamSettings), &stream)
 	row.Network, row.Security = stream.Network, stream.Security
 	switch ib.Protocol {
+	case model.Tsubasa:
+		row.Network = "udp"
+		row.TsubasaStatus = tsubasa.Status(ib)
 	case model.Shadowsocks, model.Tunnel, model.Mixed:
 		var settings struct {
 			Network        string `json:"network"`

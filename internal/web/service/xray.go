@@ -711,7 +711,7 @@ func (s *XrayService) buildXrayConfig(db *gorm.DB, requireComplete, redactOpenVP
 		if inbound.NodeID != nil {
 			continue
 		}
-		if inbound.Protocol == model.MTProto || inbound.Protocol == model.AmneziaWG || inbound.Protocol == model.TUIC {
+		if servedOutsideXray(inbound.Protocol) {
 			continue
 		}
 		// A restored/hand-edited unsafe row is skipped, not allowed to take the

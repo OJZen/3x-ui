@@ -4510,7 +4510,8 @@ export const SCHEMAS: Record<string, unknown> = {
           "mtproto",
           "amneziawg",
           "tuic",
-          "masque"
+          "masque",
+          "tsubasa"
         ],
         "example": "vless",
         "type": "string"
@@ -4565,6 +4566,20 @@ export const SCHEMAS: Record<string, unknown> = {
         "maximum": 31,
         "minimum": 1,
         "type": "integer"
+      },
+      "tsubasaStatus": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/TsubasaStatus"
+          },
+          {
+            "enum": [
+              null
+            ],
+            "nullable": true,
+            "type": "object"
+          }
+        ]
       },
       "up": {
         "description": "Upload traffic in bytes",
@@ -5111,6 +5126,20 @@ export const SCHEMAS: Record<string, unknown> = {
       },
       "trafficResetDay": {
         "type": "integer"
+      },
+      "tsubasaStatus": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/TsubasaStatus"
+          },
+          {
+            "enum": [
+              null
+            ],
+            "nullable": true,
+            "type": "object"
+          }
+        ]
       },
       "udpSupported": {
         "type": "boolean"
@@ -7852,6 +7881,36 @@ export const SCHEMAS: Record<string, unknown> = {
       "IsOutbound",
       "Tag",
       "Up"
+    ],
+    "type": "object"
+  },
+  "TsubasaStatus": {
+    "description": "TsubasaStatus describes the current core instance and its live counters.",
+    "properties": {
+      "down": {
+        "example": 2048,
+        "format": "int64",
+        "type": "integer"
+      },
+      "sessions": {
+        "example": 2,
+        "type": "integer"
+      },
+      "state": {
+        "example": "running",
+        "type": "string"
+      },
+      "up": {
+        "example": 1024,
+        "format": "int64",
+        "type": "integer"
+      }
+    },
+    "required": [
+      "down",
+      "sessions",
+      "state",
+      "up"
     ],
     "type": "object"
   },
