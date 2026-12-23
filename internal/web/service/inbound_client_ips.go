@@ -386,7 +386,7 @@ func (s *InboundService) PruneStaleClientIps() error {
 		}
 		kept := mergeClientIpEntries(nil, entries, cutoff)
 		if len(kept) == 0 {
-			if err := db.Delete(&model.InboundClientIps{}, row.Id).Error; err != nil {
+			if err := db.Where(clientIpSnapshot(row.Id, row.Ips)).Delete(&model.InboundClientIps{}).Error; err != nil {
 				return err
 			}
 			continue
@@ -395,11 +395,25 @@ func (s *InboundService) PruneStaleClientIps() error {
 			continue
 		}
 		encoded, _ := model.MarshalClientIpEntries(kept)
-		if err := db.Model(&model.InboundClientIps{}).Where("id = ?", row.Id).Update("ips", encoded).Error; err != nil {
+		if err := db.Model(&model.InboundClientIps{}).Where(clientIpSnapshot(row.Id, row.Ips)).Update("ips", encoded).Error; err != nil {
 			return err
 		}
 	}
 	return pruneStaleNodeClientIps(cutoff)
+}
+
+func clientIpSnapshot(id int, ips string) clause.Expression {
+	idCol := clause.Column{Table: clause.CurrentTable, Name: "id"}
+	ipsCol := clause.Column{Table: clause.CurrentTable, Name: "ips"}
+	content := clause.Expression(clause.Eq{Column: ipsCol, Value: ips})
+	if ips == "" {
+		content = clause.Or(content, clause.Eq{Column: ipsCol, Value: nil})
+	}
+	return clause.And(clause.Eq{Column: idCol, Value: id}, content)
+}
+
+func isPostgresText(s string) bool {
+	return strings.IndexByte(s, 0) < 0 && utf8.ValidString(s)
 }
 
 // nodeAttachedEmailSubset checks exact reported identities in one statement.
@@ -411,7 +425,7 @@ func nodeAttachedEmailSubset(db *gorm.DB, nodeID int, candidates []string) (map[
 	wanted := make(map[string]struct{}, len(candidates))
 	binarySQLite := false
 	for _, email := range candidates {
-		if strings.IndexByte(email, 0) >= 0 || !utf8.ValidString(email) {
+		if !isPostgresText(email) {
 			// PostgreSQL text cannot contain these bytes; SQLite may already store them.
 			if postgres {
 				continue
@@ -505,7 +519,7 @@ func mergeNodeClientIps(ctx context.Context, reporter *model.Node, nodeID int, r
 	if len(kept) == 0 {
 		return nil
 	}
-	return mergeInboundClientIps(db, reporter, &flatNodeIPScope{nodeID: nodeID, bound: bound}, kept)
+	return mergeInboundClientIps(db, reporter, &flatNodeIPScope{nodeID: nodeID, bound: bound, lockReporter: reporter != nil}, kept)
 }
 
 type flatNodeIPMembership struct {
@@ -514,8 +528,9 @@ type flatNodeIPMembership struct {
 }
 
 type flatNodeIPScope struct {
-	nodeID int
-	bound  map[string][]flatNodeIPMembership
+	nodeID       int
+	bound        map[string][]flatNodeIPMembership
+	lockReporter bool
 }
 
 func flatNodeIPBindings(db *gorm.DB, nodeID int, emails []string, lock bool) (map[string][]flatNodeIPMembership, error) {
@@ -569,15 +584,27 @@ func (s *flatNodeIPScope) qualify(tx *gorm.DB, emails []string, previous map[str
 	if err != nil {
 		return nil, err
 	}
-	// An absent IP row cannot block a concurrent delete. Protect only insert
-	// candidates with parent and link locks. Skip an in-flight mutation's locks
-	// so it can finish even when this transaction already holds a flat IP row.
-	inserts, err := flatNodeIPBindings(tx, s.nodeID, missing, true)
-	if err != nil {
-		return nil, err
+	lockMissing := len(missing) > 0
+	if lockMissing && s.lockReporter && tx.Name() == database.DialectPostgres {
+		// Try locking the node first so missing-row locks never invert with merges (#7534).
+		var lockedNodeID int
+		if err := tx.Model(&model.Node{}).Select("id").Where("id = ?", s.nodeID).
+			Clauses(clause.Locking{Strength: "SHARE", Options: "SKIP LOCKED"}).
+			Scan(&lockedNodeID).Error; err != nil {
+			return nil, err
+		}
+		lockMissing = lockedNodeID == s.nodeID
 	}
-	for email, links := range inserts {
-		current[email] = links
+	if lockMissing {
+		// An absent IP row cannot block a concurrent delete. Protect only insert
+		// candidates with parent and link locks, skipping in-flight mutations.
+		inserts, err := flatNodeIPBindings(tx, s.nodeID, missing, true)
+		if err != nil {
+			return nil, err
+		}
+		for email, links := range inserts {
+			current[email] = links
+		}
 	}
 	eligible := make(map[string]bool, len(current))
 	for email, links := range current {
