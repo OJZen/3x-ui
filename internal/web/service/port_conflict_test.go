@@ -74,6 +74,27 @@ func seedInboundConflictNode(t *testing.T, tag, listen string, port int, protoco
 	}
 }
 
+func TestAddTsubasaInboundCountsOnlyLocalRows(t *testing.T) {
+	setupConflictDB(t)
+	const settings = `{"tunAddress":"10.42.0.1/24"}`
+	firstNodeID, secondNodeID := 1, 4
+	seedInboundConflictNode(t, "remote-tsubasa-one", "", 15300, model.Tsubasa, "{}", settings, &firstNodeID)
+	seedInboundConflictNode(t, "remote-tsubasa-two", "", 15301, model.Tsubasa, "{}", settings, &secondNodeID)
+
+	svc := &InboundService{}
+	local, _, err := svc.AddInbound(&model.Inbound{Protocol: model.Tsubasa, Port: 15302, Settings: settings})
+	if err != nil {
+		t.Fatalf("add first local Tsubasa inbound alongside remote rows: %v", err)
+	}
+	if local.Id == 0 || local.NodeID != nil {
+		t.Fatalf("expected a saved local inbound, got ID %d and node ID %v", local.Id, local.NodeID)
+	}
+	second := &model.Inbound{Protocol: model.Tsubasa, Port: 15303, Settings: settings}
+	if _, _, err := svc.AddInbound(second); err == nil || strings.TrimSpace(err.Error()) != "only one local Tsubasa inbound is supported" {
+		t.Fatalf("expected the disabled local inbound to block a second one, got %v", err)
+	}
+}
+
 func TestInboundTransports(t *testing.T) {
 	cases := []struct {
 		name           string

@@ -300,7 +300,7 @@ func checkPortConflictTx(db *gorm.DB, inbound *model.Inbound, ignoreId int) (*po
 		}
 		var count int64
 		if err := db.Model(&model.Inbound{}).
-			Where("protocol = ? AND id != ?", model.Tsubasa, ignoreId).Count(&count).Error; err != nil {
+			Where("protocol = ? AND node_id IS NULL AND id != ?", model.Tsubasa, ignoreId).Count(&count).Error; err != nil {
 			return nil, err
 		}
 		if count != 0 {
