@@ -4,6 +4,9 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -72,6 +75,50 @@ func TestDisabledInboundStatusWaitsForStop(t *testing.T) {
 	}
 }
 
+func TestManagedCoreStopsWhenStateUnavailable(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell script in place of systemctl")
+	}
+	bin := t.TempDir()
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$TSUBASA_STOP_LOG\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "systemctl"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	savedPeers, savedRunning := appliedPeers, coreMayBeRunning
+	t.Cleanup(func() { appliedPeers, coreMayBeRunning = savedPeers, savedRunning })
+	assertStopped := func(t *testing.T, log string) {
+		t.Helper()
+		calls, err := os.ReadFile(log)
+		if err != nil || string(calls) != "stop "+unit+"\n" || coreMayBeRunning || appliedPeers != "" {
+			t.Fatalf("stop calls = %q, running = %t, remaining peer state = %t, read error = %v", calls, coreMayBeRunning, appliedPeers != "", err)
+		}
+	}
+	t.Run("directory is no longer private", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.Chmod(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		log := filepath.Join(t.TempDir(), "systemctl.log")
+		t.Setenv("TSUBASA_STOP_LOG", log)
+		appliedPeers, coreMayBeRunning = "previous peer list", true
+		if _, err := apply(t.Context(), dir, Config{}, nil); err == nil || !strings.Contains(err.Error(), "0700") {
+			t.Fatalf("apply should report invalid directory permissions, got %v", err)
+		}
+		assertStopped(t, log)
+	})
+	t.Run("files disappeared before stopping", func(t *testing.T) {
+		dir := t.TempDir()
+		log := filepath.Join(dir, "systemctl.log")
+		t.Setenv("TSUBASA_STOP_LOG", log)
+		appliedPeers, coreMayBeRunning = "previous peer list", true
+		if err := stopConfigured(t.Context(), filepath.Join(dir, "missing")); err != nil {
+			t.Fatal(err)
+		}
+		assertStopped(t, log)
+	})
+}
+
 func TestPeerCredentialsFollowAttachment(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {
@@ -129,6 +176,9 @@ func TestGatewayConfigAndShareLink(t *testing.T) {
 	config, err := ParseConfig(in)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(config.serverConfig("/var/lib/x-ui/tsubasa"), "\nfec = true\n") {
+		t.Fatal("server config must enable FEC to match Yamabiko's default")
 	}
 	peer := model.TsubasaPeer{ClientID: 42, Slot: 7, Password: "password+for@test"}
 	toml := config.peersConfig([]model.TsubasaPeer{peer})

@@ -64,7 +64,7 @@ func (c Config) peerIP(slot uint8) netip.Addr {
 }
 
 func (c Config) serverConfig(dir string) string {
-	return fmt.Sprintf("mode = \"server\"\nlisten = %q\ntun-addr = %q\ngateway = true\nstreams = true\nobfs = true\npeers = %q\ncontrol = %q\n",
+	return fmt.Sprintf("mode = \"server\"\nlisten = %q\ntun-addr = %q\ngateway = true\nstreams = true\nfec = true\nobfs = true\npeers = %q\ncontrol = %q\n",
 		c.listen, c.address.String(), dir+"/peers.toml", "unix:"+dir+"/control.sock")
 }
 

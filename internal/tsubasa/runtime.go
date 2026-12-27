@@ -52,7 +52,8 @@ var (
 			},
 		},
 	}
-	appliedPeers string
+	appliedPeers     string
+	coreMayBeRunning bool
 )
 
 func Status(inbound *model.Inbound) *model.TsubasaStatus {
@@ -84,7 +85,7 @@ func Stop(ctx context.Context) error {
 	reconciling.Lock()
 	defer reconciling.Unlock()
 	latest.Store(nil)
-	return stopConfigured(ctx)
+	return stopConfigured(ctx, stateDir)
 }
 
 // Reconcile reads committed panel state and brings the independently managed
@@ -104,16 +105,16 @@ func Reconcile(parent context.Context, db *gorm.DB) (bool, error) {
 	}
 	if len(rows) == 0 {
 		latest.Store(nil)
-		return false, stopConfigured(ctx)
+		return false, stopConfigured(ctx, stateDir)
 	}
 	inbound := &rows[0]
 	state := model.TsubasaStatus{State: "error"}
 	defer func() { latest.Store(&observation{inboundID: inbound.Id, status: state}) }()
 	if len(rows) != 1 {
-		return false, errors.Join(errors.New("only one local Tsubasa inbound is supported"), stopConfigured(ctx))
+		return false, errors.Join(errors.New("only one local Tsubasa inbound is supported"), stopConfigured(ctx, stateDir))
 	}
 	if !inbound.Enable {
-		if err := stopConfigured(ctx); err != nil {
+		if err := stopConfigured(ctx, stateDir); err != nil {
 			return false, err
 		}
 		state.State = "stopped"
@@ -121,20 +122,20 @@ func Reconcile(parent context.Context, db *gorm.DB) (bool, error) {
 	}
 	config, err := ParseConfig(inbound)
 	if err != nil {
-		return false, errors.Join(err, stopConfigured(ctx))
+		return false, errors.Join(err, stopConfigured(ctx, stateDir))
 	}
 	peers, changed, err := reconcilePeers(ctx, db, inbound.Id)
 	if err != nil {
-		return false, errors.Join(err, stopConfigured(ctx))
+		return false, errors.Join(err, stopConfigured(ctx, stateDir))
 	}
 	if len(peers) == 0 {
-		if err := stopConfigured(ctx); err != nil {
+		if err := stopConfigured(ctx, stateDir); err != nil {
 			return changed, err
 		}
 		state.State = "waiting"
 		return changed, nil
 	}
-	users, err := apply(ctx, config, peers)
+	users, err := apply(ctx, stateDir, config, peers)
 	if err != nil {
 		return changed, err
 	}
@@ -147,48 +148,67 @@ func Reconcile(parent context.Context, db *gorm.DB) (bool, error) {
 	return changed, nil
 }
 
-func stopConfigured(ctx context.Context) error {
+func stopConfigured(ctx context.Context, dir string) error {
 	files := []string{"applied-server", "peers.toml", "control.sock", "server.toml"}
-	var present bool
-	for _, file := range files {
-		if _, err := os.Lstat(filepath.Join(stateDir, file)); err == nil {
-			present = true
-		} else if !os.IsNotExist(err) {
-			return err
+	if !coreMayBeRunning {
+		var present bool
+		for _, file := range files {
+			if _, err := os.Lstat(filepath.Join(dir, file)); err == nil {
+				present = true
+				break
+			} else if !os.IsNotExist(err) {
+				return err
+			}
+		}
+		if !present {
+			return nil
 		}
 	}
-	if !present {
-		return nil
-	}
-	if err := systemctl(ctx, "stop"); err != nil {
+	if err := stopCore(ctx); err != nil {
 		return err
 	}
-	appliedPeers = ""
 	for _, file := range files {
-		if err := os.Remove(filepath.Join(stateDir, file)); err != nil && !os.IsNotExist(err) {
+		if err := os.Remove(filepath.Join(dir, file)); err != nil && !os.IsNotExist(err) {
 			return err
 		}
 	}
 	return nil
 }
 
-func apply(ctx context.Context, config Config, peers []model.TsubasaPeer) ([]peerStats, error) {
-	if err := os.MkdirAll(stateDir, 0o700); err != nil {
-		return nil, err
+func stopCore(ctx context.Context) error {
+	appliedPeers = ""
+	coreMayBeRunning = true
+	if err := systemctl(ctx, "stop"); err != nil {
+		return err
 	}
-	info, err := os.Lstat(stateDir)
+	coreMayBeRunning = false
+	return nil
+}
+
+func stopFailedApply(err error) error {
+	// An unsuccessful reconfiguration must not keep serving revoked peers.
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	return errors.Join(err, stopCore(ctx))
+}
+
+func apply(ctx context.Context, dir string, config Config, peers []model.TsubasaPeer) ([]peerStats, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, stopFailedApply(err)
+	}
+	info, err := os.Lstat(dir)
 	if err != nil {
-		return nil, err
+		return nil, stopFailedApply(err)
 	}
 	if !info.IsDir() || info.Mode().Perm() != 0o700 {
-		return nil, errors.New("Tsubasa state directory must be a private directory with mode 0700")
+		return nil, stopFailedApply(errors.New("Tsubasa state directory must be a private directory with mode 0700"))
 	}
 	peerText := config.peersConfig(peers)
-	serverText := config.serverConfig(stateDir)
-	appliedPath := filepath.Join(stateDir, "applied-server")
+	serverText := config.serverConfig(dir)
+	appliedPath := filepath.Join(dir, "applied-server")
 	serverDigest := fmt.Sprintf("%x", sha256.Sum256([]byte(serverText)))
 	lastApplied, _ := os.ReadFile(appliedPath)
-	updateErr := applyFiles(serverText, peerText)
+	updateErr := applyFiles(dir, serverText, peerText)
 	var users []peerStats
 	if updateErr == nil {
 		// An interruption between saving the files and restarting must not
@@ -202,21 +222,18 @@ func apply(ctx context.Context, config Config, peers []model.TsubasaPeer) ([]pee
 		if ctx.Err() != nil && string(lastApplied) == serverDigest && appliedPeers == peerText {
 			return nil, updateErr
 		}
-		// An unsuccessful reconfiguration must not keep serving revoked peers.
-		stopCtx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		defer cancel()
-		appliedPeers = ""
-		return nil, errors.Join(updateErr, systemctl(stopCtx, "stop"))
+		return nil, stopFailedApply(updateErr)
 	}
 	appliedPeers = peerText
+	coreMayBeRunning = true
 	return users, nil
 }
 
-func applyFiles(server, peers string) error {
-	if _, err := writeConfig(filepath.Join(stateDir, "peers.toml"), peers); err != nil {
+func applyFiles(dir, server, peers string) error {
+	if _, err := writeConfig(filepath.Join(dir, "peers.toml"), peers); err != nil {
 		return err
 	}
-	_, err := writeConfig(filepath.Join(stateDir, "server.toml"), server)
+	_, err := writeConfig(filepath.Join(dir, "server.toml"), server)
 	return err
 }
 
